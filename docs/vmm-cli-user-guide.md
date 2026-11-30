@@ -231,12 +231,14 @@ First, create an application composition file that describes your application:
 - `--name`: Friendly name for your application
 - `--docker-compose`: Path to your Docker Compose file
 - `--prelaunch-script`: Optional script to run before starting containers. It runs after dockerd, so containers restored by a Docker restart policy may already be running; do not put security gates here (see [security best practices](./security/security-best-practices.md#security-semantics-must-not-depend-on-pre_launch_script-running-first))
+- `--init-script`: Optional Bash script to run before dockerd starts. Repeat it for up to 5 scripts, which run in order; several scripts set `manifest_version` to `"3"`, which guests before 0.6.0 reject. For a one-line script, Bash process substitution saves a file: `--init-script <(echo 'sysctl -w net.core.somaxconn=4096')`
 - `--kms`: Enable Key Management Service for secrets
 - `--gateway`: Enable dstack-gateway for external access
 - `--local-key-provider`: Use local key provider
 - `--public-logs`: Make logs publicly accessible
 - `--public-sysinfo`: Make system info publicly accessible
 - `--env-file`: File with environment variables to encrypt
+- `--env-spec`: Allow an environment variable, as `NAME`, or also constrain its value, as `NAME: SPEC`, e.g. `--env-spec 'PORT: int(1..=65535)'`; repeat for more variables. See [environment value specs](./security/cvm-boundaries.md#environment-value-specs). Variables of `--env-file` that no `--env-spec` names are allowed without a spec
 - `--no-instance-id`: Disable unique instance identification
 - `--no-storage-discard`: Keep deleted data-disk blocks instead of returning them to the host. Required by `deploy --disk-prealloc falloc|full`, and it also keeps filesystem allocation and deletion patterns from the host. The cost is that the image only ever grows: space freed inside the guest is never given back
 
@@ -560,18 +562,6 @@ CLI accepts, whatever root epoch the response claims.
 
 ### Updating Running VMs
 
-#### Update Environment Variables
-
-```bash
-./vmm-cli.py update-env <vm-id> --env-file ./new-secrets.env
-```
-
-#### Update Application Compose
-
-```bash
-./vmm-cli.py update-app-compose <vm-id> ./new-app-compose.json
-```
-
 #### Update User Configuration
 
 ```bash
@@ -600,9 +590,7 @@ Use the all-in-one `update` command to update multiple VM aspects in a single op
 
 # Update application configuration
 ./vmm-cli.py update <vm-id> \
-  --compose ./new-docker-compose.yml \
-  --prelaunch-script ./setup.sh \
-  --swap 4G \
+  --compose ./new-app-compose.json \
   --env-file ./new-secrets.env \
   --user-config ./new-config.json
 
@@ -623,9 +611,7 @@ Use the all-in-one `update` command to update multiple VM aspects in a single op
   --vcpu 8 \
   --memory 16G \
   --disk 200G \
-  --compose ./new-docker-compose.yml \
-  --prelaunch-script ./init.sh \
-  --swap 8G \
+  --compose ./new-app-compose.json \
   --env-file ./new-secrets.env \
   --port tcp:8080:80 \
   --ppcie
@@ -633,7 +619,7 @@ Use the all-in-one `update` command to update multiple VM aspects in a single op
 
 **Available Options:**
 - **Resource changes** (requires VM to be stopped): `--vcpu`, `--memory`, `--disk`, `--image`
-- **Application updates**: `--compose` (docker-compose file), `--prelaunch-script`, `--swap`, `--env-file`, `--user-config`
+- **Application updates**: `--compose` (an app-compose.json made by `compose`, sent unchanged), `--env-file`, `--user-config`. To change the Docker Compose file, scripts or swap, run `compose` again and pass its output. `--env-file` refuses variables missing from the compose's `allowed_envs` and an `APP_LAUNCH_TOKEN` that does not match its `launch_token_hash`; pass a compose made with the same `--env-file`
 - **Networking** (mutually exclusive):
   - `--port <mapping>` (can be used multiple times)
   - `--no-ports` (remove all port mappings)
@@ -643,7 +629,7 @@ Use the all-in-one `update` command to update multiple VM aspects in a single op
   - `--ppcie` (attach all available GPUs)
   - `--no-gpus` (detach all GPUs)
   - _No GPU flag: GPU configuration remains unchanged_
-- **KMS**: `--kms-url` (for environment encryption)
+- **KMS**: `--kms-url` replaces the VM's KMS URLs and also encrypts `--env-file`; `--kms-encrypt-url` only encrypts `--env-file` and leaves the KMS URLs as they are
 
 **Notes:**
 - Resource changes (vCPU, memory, disk, image) require the VM to be stopped
